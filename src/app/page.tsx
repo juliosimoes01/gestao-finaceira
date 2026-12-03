@@ -13,13 +13,10 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDocs,
   onSnapshot,
   orderBy,
   query,
   setDoc,
-  where,
-  writeBatch,
 } from "firebase/firestore";
 import {
   AlertTriangle,
@@ -127,8 +124,8 @@ export default function Home() {
   const [result, setResult] = useState("");
   const [outcome, setOutcome] = useState<"profit" | "loss">("profit");
   const [note, setNote] = useState("");
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
-  const [period, setPeriod] = useState<"day" | "week" | "month">("month");
+  const [month, setMonth] = useState(dayKey().slice(0, 7));
+  const [period, setPeriod] = useState<"day" | "week" | "month">("day");
   const [selectedDay, setSelectedDay] = useState(dayKey());
   const [monthMenuOpen, setMonthMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -206,9 +203,24 @@ export default function Home() {
   const monthWeeks = useMemo(() => buildMonthWeeks(month), [month]);
 
   const monthlyNet = filtered.reduce((s, o) => s + o.result, 0);
+
+  // Gráfico: resultado por dia da semana, considerando apenas a semana atual.
+  const currentWeekStart = new Date();
+  currentWeekStart.setHours(12, 0, 0, 0);
+  currentWeekStart.setDate(
+    currentWeekStart.getDate() - currentWeekStart.getDay()
+  );
+  const currentWeekEnd = new Date(currentWeekStart);
+  currentWeekEnd.setDate(currentWeekStart.getDate() + 6);
+  const weekStartKey = dayKey(currentWeekStart);
+  const weekEndKey = dayKey(currentWeekEnd);
+
   const chartData = WEEKDAYS.map((w, i) => {
     const values = ops.filter(
-      (o) => new Date(o.dateKey + "T12:00:00").getDay() === i
+      (o) =>
+        o.dateKey >= weekStartKey &&
+        o.dateKey <= weekEndKey &&
+        new Date(o.dateKey + "T12:00:00").getDay() === i
     );
     return { day: w.short, result: values.reduce((s, o) => s + o.result, 0) };
   });
@@ -267,15 +279,6 @@ export default function Home() {
       );
 
       const opsCol = collection(db, "users", user.uid, "operations");
-      const oldSnapshot = await getDocs(
-        query(opsCol, where("dateKey", "!=", targetDateKey))
-      );
-
-      if (!oldSnapshot.empty) {
-        const batch = writeBatch(db);
-        oldSnapshot.docs.forEach((oldDoc) => batch.delete(oldDoc.ref));
-        await batch.commit();
-      }
 
       await addDoc(opsCol, {
         amount,
@@ -287,10 +290,11 @@ export default function Home() {
 
       setSelectedDay(targetDateKey);
       setMonth(targetDateKey.slice(0, 7));
+      setPeriod("day");
       setEntry("");
       setResult("");
       setNote("");
-      setMessage("Operação registrada (mantido apenas o último dia operado).");
+      setMessage("Operação registrada.");
     } catch {
       setMessage(
         "Não foi possível salvar. Verifique sua conexão e as regras do Firebase."
@@ -674,8 +678,9 @@ export default function Home() {
           <div>
             <h2>Resultado por dia da semana</h2>
             <p>
-              Lucro e prejuízo acumulados por dia da semana, considerando o
-              histórico.
+              Lucro e prejuízo por dia da semana, considerando a semana atual.
+              O histórico completo fica salvo e pode ser consultado no
+              calendário.
             </p>
           </div>
           <ChartNoAxesCombined className="headingIcon" />
@@ -723,7 +728,11 @@ export default function Home() {
         <div className="panelHeading historyHeading">
           <div>
             <h2>Histórico de operações</h2>
-            <p>Consulte seus resultados por dia, semana ou mês.</p>
+            <p>
+              Consulte seus resultados por dia, semana ou mês. As operações de
+              dias anteriores ficam guardadas e podem ser abertas pelo
+              calendário.
+            </p>
           </div>
           <div className="filters">
             <select
